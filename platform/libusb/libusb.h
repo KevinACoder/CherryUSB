@@ -164,6 +164,13 @@ struct libusb_transfer *libusb_alloc_transfer(int iso_packets);
 void libusb_free_transfer(struct libusb_transfer *transfer);
 int libusb_submit_transfer(struct libusb_transfer *transfer);
 int libusb_cancel_transfer(struct libusb_transfer *transfer);
+/* Observation only: how many transfers are currently queued in software
+ * and how many of those the HCD has active, for one endpoint of one
+ * handle. The adapter serializes an endpoint to one active transfer, so
+ * callers use this pair to see the queue behind that seam (0, -1 on a
+ * parameter error). */
+int libusb_get_inflight_count(libusb_device_handle *dev_handle, unsigned char endpoint);
+int libusb_get_queued_count(libusb_device_handle *dev_handle, unsigned char endpoint);
 
 /* Used by the host core with CONFIG_USBHOST_LIBUSB or registered by the application after libusb_init(). */
 void usbh_libusb_event_handler(uint8_t busid, uint8_t hub_index, uint8_t hub_port, uint8_t intf, uint8_t event);

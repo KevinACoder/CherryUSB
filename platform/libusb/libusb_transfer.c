@@ -380,6 +380,44 @@ int libusb_cancel_transfer(struct libusb_transfer *transfer)
     return ret;
 }
 
+static int libusb_endpoint_request_count(libusb_device_handle *dev_handle,
+                                          unsigned char endpoint,
+                                          enum libusb_request_state state)
+{
+    libusb_context *ctx;
+    struct libusb_request *request;
+    usb_dlist_t *node;
+    int count = 0;
+
+    if (!dev_handle || !dev_handle->ctx || !dev_handle->hport) {
+        return -1;
+    }
+    ctx = dev_handle->ctx;
+    usb_osal_mutex_take(ctx->mutex);
+    usb_dlist_for_each(node, &ctx->requests)
+    {
+        request = usb_dlist_entry(node, struct libusb_request, node);
+        if ((request->state == state) &&
+            (request->transfer.dev_handle == dev_handle) &&
+            (request->endpoint.ep != NULL) &&
+            (request->endpoint.ep->ep_desc.bEndpointAddress == endpoint)) {
+            count++;
+        }
+    }
+    usb_osal_mutex_give(ctx->mutex);
+    return count;
+}
+
+int libusb_get_inflight_count(libusb_device_handle *dev_handle, unsigned char endpoint)
+{
+    return libusb_endpoint_request_count(dev_handle, endpoint, LIBUSB_REQUEST_ACTIVE);
+}
+
+int libusb_get_queued_count(libusb_device_handle *dev_handle, unsigned char endpoint)
+{
+    return libusb_endpoint_request_count(dev_handle, endpoint, LIBUSB_REQUEST_QUEUED);
+}
+
 static struct libusb_request *libusb_take_event(libusb_context *ctx)
 {
     struct libusb_request *request;

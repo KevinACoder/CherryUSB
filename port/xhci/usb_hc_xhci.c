@@ -1932,17 +1932,29 @@ static void xhci_urb_waitup(struct xhci_ring *ring)
 	ring->td.urb = NULL;
 
 #ifdef CONFIG_USB_DCACHE_ENABLE
-	if ((urb->transfer_buffer != NULL) &&
-	    ((urb->ep->ep_desc.bEndpointAddress & 0x80U) != 0U) &&
-	    (urb->errorcode == 0)) {
-		uint32_t bytes = urb->actual_length;
+	/* The direction that decides whether the device wrote the buffer lives in
+	 * the setup packet for a control pipe: endpoint zero's address is 0x00 by
+	 * definition, so testing the endpoint address alone skips the invalidate
+	 * of every control-IN read, and the CPU can keep a stale cache line in
+	 * place of the bytes the transfer just delivered.  On this board that is
+	 * a config-descriptor read that parses as garbage past the first cache
+	 * line ("Invalid config descriptor at offset 56"). */
+	if (urb->transfer_buffer != NULL) {
+		bool dir_in = ((urb->ep->ep_desc.bEndpointAddress & 0x80U) != 0U);
 
-		if (ring->td.kind == 1U) {
-			/* control: actual_length counted the setup stage in */
-			bytes = (bytes > 8U) ? (bytes - 8U) : 0U;
+		if ((ring->td.kind == 1U) && (urb->setup != NULL)) {
+			dir_in = ((urb->setup->bmRequestType & 0x80U) != 0U);
 		}
-		usb_dcache_invalidate((uintptr_t)urb->transfer_buffer,
-				      USB_ALIGN_UP(bytes, CONFIG_USB_ALIGN_SIZE));
+		if (dir_in && (urb->errorcode == 0)) {
+			uint32_t bytes = urb->actual_length;
+
+			if (ring->td.kind == 1U) {
+				/* control: actual_length counted the setup stage in */
+				bytes = (bytes > 8U) ? (bytes - 8U) : 0U;
+			}
+			usb_dcache_invalidate((uintptr_t)urb->transfer_buffer,
+					      USB_ALIGN_UP(bytes, CONFIG_USB_ALIGN_SIZE));
+		}
 	}
 #endif
 

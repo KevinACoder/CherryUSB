@@ -273,6 +273,12 @@ static inline int32_t usb_desc_check_ep_mps(uint8_t speed, uint8_t ep_type, uint
             if (mps != 1024u) {
                 return USB_DESC_CHECK_ERR_EP_MPS;
             }
+        } else if ((ep_type == USB_ENDPOINT_TYPE_ISOCHRONOUS) && (base == 0u)) {
+            /* A zero-bandwidth alternate setting: the endpoint exists in the
+             * descriptor set but reserves no bandwidth in this setting. Several
+             * wireless modules describe their alternate settings this way and
+             * the kernel accepts them; rejecting the descriptor would keep the
+             * device from enumerating at all. */
         } else if ((base == 0u) || (base > 1024u)) {
             return USB_DESC_CHECK_ERR_EP_MPS;
         } else {
@@ -282,6 +288,8 @@ static inline int32_t usb_desc_check_ep_mps(uint8_t speed, uint8_t ep_type, uint
             if (mps != USB_BULK_EP_MPS_HS) {
                 return USB_DESC_CHECK_ERR_EP_MPS;
             }
+        } else if ((ep_type == USB_ENDPOINT_TYPE_ISOCHRONOUS) && (base == 0u)) {
+            /* zero-bandwidth alternate setting, see the SuperSpeed branch */
         } else if ((base == 0u) || (base > 1024u) || (hb == 3u) ||
                    ((hb == 1u) && (base < 513u)) ||
                    ((hb == 2u) && (base < 683u))) {
@@ -309,6 +317,8 @@ static inline int32_t usb_desc_check_ep_mps(uint8_t speed, uint8_t ep_type, uint
             if ((base == 0u) || (base > 64u)) {
                 return USB_DESC_CHECK_ERR_EP_MPS;
             }
+        } else if ((ep_type == USB_ENDPOINT_TYPE_ISOCHRONOUS) && (base == 0u)) {
+            /* zero-bandwidth alternate setting, see the SuperSpeed branch */
         } else if ((base == 0u) || (base > 1023u)) {
             return USB_DESC_CHECK_ERR_EP_MPS;
         } else {

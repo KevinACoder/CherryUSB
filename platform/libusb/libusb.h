@@ -172,6 +172,21 @@ int libusb_cancel_transfer(struct libusb_transfer *transfer);
 int libusb_get_inflight_count(libusb_device_handle *dev_handle, unsigned char endpoint);
 int libusb_get_queued_count(libusb_device_handle *dev_handle, unsigned char endpoint);
 
+/* Recovery + observation for a host controller that can leave a completion in
+ * its ring without delivering the interrupt: run the controller's completion
+ * path once from the caller's thread.  Cheap when the controller has nothing
+ * pending, so a caller that keeps a transfer armed may call it every few
+ * milliseconds.  Thread context only.  The stats separate "the controller had
+ * produced a completion no interrupt carried" (a hit) from "the device had
+ * nothing to send": polls counts dispatches, hits counts completions that were
+ * already waiting unclaimed when the dispatch ran. */
+struct libusb_poll_stats {
+    unsigned int polls;
+    unsigned int hits;
+};
+int libusb_poll_device(libusb_device_handle *dev_handle);
+void libusb_get_poll_stats(struct libusb_poll_stats *out);
+
 /* Used by the host core with CONFIG_USBHOST_LIBUSB or registered by the application after libusb_init(). */
 void usbh_libusb_event_handler(uint8_t busid, uint8_t hub_index, uint8_t hub_port, uint8_t intf, uint8_t event);
 

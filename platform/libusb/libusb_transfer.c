@@ -462,6 +462,94 @@ void libusb_event_thread(CONFIG_USB_OSAL_THREAD_SET_ARGV)
     usb_osal_thread_delete(NULL);
 }
 
+/* --- an un-delivered completion cannot pin the stack ---------------------- */
+
+/*
+ * A host controller may leave a transfer event in its event ring without the
+ * interrupt being delivered; an interrupt-driven stack then waits forever and
+ * the endpoint stays armed with no completion.  A caller that keeps a transfer
+ * outstanding (the linuxkpi engine polls every 20 ms while an urb is in
+ * flight) reaches the controller through this function: it runs the same
+ * completion path the interrupt runs, from the caller's thread, under the same
+ * critical section.
+ *
+ * The counters are the discriminator, not decoration.  "The completion was
+ * already waiting when the dispatch ran" (hits) means the controller had
+ * produced it and no interrupt claimed it - a lost interrupt; a transfer that
+ * finishes while the dispatch is running is just a device that had data at
+ * that instant.  Counting only the unclaimed ones keeps the two apart.
+ *
+ * The request list is walked under the context lock.  The event thread takes
+ * that lock too, so once the lock is held the counts cannot be changed by a
+ * concurrent reap; the dispatch itself does not take the lock (its completion
+ * callback only sets a flag and gives the event semaphore).
+ */
+static unsigned int libusb_poll_calls;
+static unsigned int libusb_poll_hits;
+
+/* declared by the ports that call it; the core defines it in the
+ * multi-controller build */
+extern void USBH_IRQHandler(uint8_t busid);
+
+static unsigned int libusb_unclaimed_count(libusb_context *ctx)
+{
+    struct libusb_request *request;
+    usb_dlist_t *node;
+    unsigned int n = 0;
+
+    usb_dlist_for_each(node, &ctx->requests)
+    {
+        request = usb_dlist_entry(node, struct libusb_request, node);
+        if (request->state == LIBUSB_REQUEST_ACTIVE && request->completed) {
+            n++;
+        }
+    }
+    return n;
+}
+
+int libusb_poll_device(libusb_device_handle *dev_handle)
+{
+    libusb_context *ctx;
+    struct usbh_hubport *hport;
+    uint8_t busid;
+    size_t flags;
+    unsigned int before;
+    unsigned int after;
+
+    if (dev_handle == NULL || dev_handle->ctx == NULL) {
+        return LIBUSB_ERROR_INVALID_PARAM;
+    }
+    ctx = dev_handle->ctx;
+
+    usb_osal_mutex_take(ctx->mutex);
+    hport = dev_handle->hport;
+    if (hport == NULL || !hport->connected || hport->bus == NULL) {
+        usb_osal_mutex_give(ctx->mutex);
+        return LIBUSB_ERROR_NO_DEVICE;
+    }
+    busid = hport->bus->busid;
+    before = libusb_unclaimed_count(ctx);
+    flags = usb_osal_enter_critical_section();
+    USBH_IRQHandler(busid);
+    usb_osal_leave_critical_section(flags);
+    after = libusb_unclaimed_count(ctx);
+    libusb_poll_calls++;
+    if (after > before) {
+        libusb_poll_hits += after - before;
+    }
+    usb_osal_mutex_give(ctx->mutex);
+    return LIBUSB_SUCCESS;
+}
+
+void libusb_get_poll_stats(struct libusb_poll_stats *out)
+{
+    if (out == NULL) {
+        return;
+    }
+    out->polls = libusb_poll_calls;
+    out->hits = libusb_poll_hits;
+}
+
 static int libusb_run_request(struct libusb_request *request)
 {
     libusb_context *ctx = request->transfer.dev_handle->ctx;
